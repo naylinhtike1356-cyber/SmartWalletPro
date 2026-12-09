@@ -1,7 +1,7 @@
 {
   "applicationId": "com.example.smartwalletpro",
-  "versionCode": 6,
-  "versionName": "2.3.0",
+  "versionCode": 7,
+  "versionName": "2.4.0",
   "downloadUrl": "https://github.com/naylinhtike1356-cyber/SmartWalletPro/raw/refs/heads/main/public/downloads/SmartWalletPro.apk",
-  "releaseNotes": "Settings တွင် SMS အော်တို ထည့်ထားပါသည်။ ဘဏ် SMS ပို့သူနံပါတ်ကို အကောင့်နှင့် ချိတ်ပြီး ပုံမှန်ငွေဝင်/ထွက်ကို အလိုအလျောက် စာရင်းသွင်းနိုင်ပါသည်။ အတည်ပြုနိုင်သော ထပ်ဝင် SMS ကို တစ်ကြိမ်သာ တွက်ပြီး မှတ်တမ်းတွင် ပြန်ကြည့်နိုင်ပါသည်။ မသေချာသောစာ၊ ငွေလွှဲမှုနှင့် ပယ်ဖျက်/ပြန်အမ်းမှုကို စစ်ဆေးရန် ချန်ထားပါသည်။ အသုံးပြုရန် နံပါတ်နှင့် အကောင့်ကို တစ်ကြိမ်သတ်မှတ်ပြီး အော်တို ဖွင့်ပေးပါ။"
+  "releaseNotes": "Google Drive Auto-Backup၊ MobileApp ↔ WebApp နှစ်ဖက် အလိုအလျောက် Sync၊ Offline Basic Mode (Local Device Vault) နှင့် App ထဲမှ တိုက်ရိုက် Update တင်နိုင်သော စနစ်အသစ် ထည့်သွင်းထားပါသည်။ WebApp ကို https://smart-wallet-pro-blush.vercel.app/app/ တွင် တူညီသော Gmail ဖြင့် တိုက်ရိုက် ချိတ်ဆက်အသုံးပြုနိုင်ပါသည်။"
 }
