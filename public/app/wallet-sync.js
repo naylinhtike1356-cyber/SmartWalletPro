@@ -87,14 +87,124 @@
         return Math.max(lastModified, lastBackupDate);
     }
 
+    const SECTION_KEYS = [
+        'budget',
+        'accounts',
+        'categories',
+        'currencies',
+        'salaryPlan',
+        'creditCardConfigs',
+        'emergencyFundConfig',
+        'fireSettings',
+        'preferences',
+        'smsAutoSettings'
+    ];
+
     function ensureSyncSettings(obj) {
-        if (!isPlainObject(obj)) return { lastModified: 0, lastBackupDate: '', deletedIds: {} };
+        if (!isPlainObject(obj)) return { lastModified: 0, lastBackupDate: '', deletedIds: {}, sectionUpdatedAt: {}, preferences: {} };
         if (!isPlainObject(obj.settings)) obj.settings = {};
         if (!isPlainObject(obj.settings.deletedIds)) obj.settings.deletedIds = {};
+        if (!isPlainObject(obj.settings.sectionUpdatedAt)) obj.settings.sectionUpdatedAt = {};
+        if (!isPlainObject(obj.settings.preferences)) obj.settings.preferences = {};
         if (obj.settings.lastModified !== undefined && !Number.isFinite(Number(obj.settings.lastModified))) {
             obj.settings.lastModified = 0;
         }
         return obj.settings;
+    }
+
+    function extractSectionSnapshot(obj, section) {
+        if (!isPlainObject(obj)) return null;
+        if (section === 'budget') return obj.budget || null;
+        if (section === 'accounts') {
+            return {
+                accountRegistry: obj.accountRegistry || [],
+                acc: obj.acc || [],
+                accountConfigs: obj.accountConfigs || {}
+            };
+        }
+        if (section === 'categories') {
+            return {
+                cat: obj.cat || [],
+                categoryBuckets: (obj.fireData && obj.fireData.categoryBuckets) || {}
+            };
+        }
+        if (section === 'currencies') return obj.curr || [];
+        if (section === 'salaryPlan') return obj.salaryPlan || null;
+        if (section === 'creditCardConfigs') return obj.creditCardConfigs || null;
+        if (section === 'emergencyFundConfig') return obj.emergencyFundConfig || null;
+        if (section === 'fireSettings') {
+            const f = isPlainObject(obj.fireData) ? obj.fireData : {};
+            return {
+                baseCurrency: f.baseCurrency,
+                exchangeRates: f.exchangeRates || {},
+                projection: f.projection || null,
+                monthlyExpenseInput: f.monthlyExpenseInput,
+                withdrawalRateInput: f.withdrawalRateInput,
+                rateUpdatedAt: f.rateUpdatedAt || ''
+            };
+        }
+        if (section === 'preferences') return (obj.settings && obj.settings.preferences) || {};
+        if (section === 'smsAutoSettings') return obj.smsAutoSettings || null;
+        return null;
+    }
+
+    function stampChangedSections(prevObj, nextObj, nowTs) {
+        if (!isPlainObject(nextObj)) return nextObj;
+        const ts = parseTimestamp(nowTs) || Date.now();
+        const prevSec = (isPlainObject(prevObj) && isPlainObject(prevObj.settings) && isPlainObject(prevObj.settings.sectionUpdatedAt))
+            ? prevObj.settings.sectionUpdatedAt
+            : {};
+        const nextSettings = ensureSyncSettings(nextObj);
+        for (const section of SECTION_KEYS) {
+            const inherited = parseTimestamp(prevSec[section]);
+            const existing = parseTimestamp(nextSettings.sectionUpdatedAt[section]);
+            nextSettings.sectionUpdatedAt[section] = Math.max(inherited, existing);
+            if (isPlainObject(prevObj)) {
+                const beforeSig = JSON.stringify(canonicalizeValue(extractSectionSnapshot(prevObj, section), ''));
+                const afterSig = JSON.stringify(canonicalizeValue(extractSectionSnapshot(nextObj, section), ''));
+                if (beforeSig !== afterSig) {
+                    nextSettings.sectionUpdatedAt[section] = Math.max(nextSettings.sectionUpdatedAt[section], ts);
+                }
+            }
+        }
+        nextSettings.hasUserData = true;
+        return nextObj;
+    }
+
+    function isUninitializedDefaultState(obj) {
+        if (!isPlainObject(obj)) return true;
+        const settings = isPlainObject(obj.settings) ? obj.settings : {};
+        if (settings.hasUserData === true) return false;
+        if (getEffectiveSyncTimestamp(obj) > 0) return false;
+        if (isPlainObject(settings.deletedIds) && Object.keys(settings.deletedIds).length > 0) return false;
+        if (isPlainObject(settings.sectionUpdatedAt) && Object.values(settings.sectionUpdatedAt).some(v => parseTimestamp(v) > 0)) return false;
+        if (isPlainObject(settings.preferences) && Object.keys(settings.preferences).length > 0) return false;
+        const nonEmptyArrays = [
+            'entries', 'transactions', 'bankEntries', 'budgetHistory', 'recurring',
+            'smsInbox', 'logicalBuckets', 'financialGoals', 'sinkingFunds',
+            'fundingRecords', 'ledgerAudit', 'legacyLedgerLinks'
+        ];
+        for (const key of nonEmptyArrays) {
+            if (Array.isArray(obj[key]) && obj[key].length > 0) return false;
+        }
+        if (isPlainObject(obj.fireData) && Array.isArray(obj.fireData.passiveIncomeSources) && obj.fireData.passiveIncomeSources.length > 0) {
+            return false;
+        }
+        return true;
+    }
+
+    function getSectionTimestamp(obj, section, fallbackTs) {
+        if (!isPlainObject(obj)) return 0;
+        const secMap = isPlainObject(obj.settings) && isPlainObject(obj.settings.sectionUpdatedAt)
+            ? obj.settings.sectionUpdatedAt
+            : {};
+        const explicit = parseTimestamp(secMap[section]);
+        if (explicit > 0) return explicit;
+        if (section === 'smsAutoSettings' && isPlainObject(obj.smsAutoSettings)) {
+            const smsTs = parseTimestamp(obj.smsAutoSettings.updatedAt);
+            if (smsTs > 0) return smsTs;
+        }
+        return fallbackTs;
     }
 
     function markRecordDeleted(obj, recordId, deletedAt) {
@@ -312,9 +422,31 @@
         const local = clone(localObj);
         const incoming = clone(incomingObj);
 
+        const localIsPristine = isUninitializedDefaultState(local);
+        const incomingIsPristine = isUninitializedDefaultState(incoming);
+        // Fresh/uninitialized device adopts the real account profile 100% cleanly without leaking fake defaults
+        if (localIsPristine && !incomingIsPristine) {
+            ensureSyncSettings(incoming);
+            incoming.settings.hasUserData = true;
+            return opts.normalize && typeof opts.normalize === 'function' ? opts.normalize(incoming) : incoming;
+        }
+        if (incomingIsPristine && !localIsPristine) {
+            ensureSyncSettings(local);
+            local.settings.hasUserData = true;
+            return opts.normalize && typeof opts.normalize === 'function' ? opts.normalize(local) : local;
+        }
+
         const localTs = getEffectiveSyncTimestamp(local);
         const incomingTs = getEffectiveSyncTimestamp(incoming);
         const incomingIsNewer = incomingTs > localTs;
+
+        const preferIncomingSection = (section) => {
+            const lTs = getSectionTimestamp(local, section, localTs);
+            const iTs = getSectionTimestamp(incoming, section, incomingTs);
+            if (iTs > lTs) return true;
+            if (lTs > iTs) return false;
+            return incomingIsNewer;
+        };
 
         const localDeleted = normalizeDeletedMap(local, localTs);
         const incomingDeleted = normalizeDeletedMap(incoming, incomingTs);
@@ -334,6 +466,28 @@
             ...(incomingIsNewer ? incoming : local)
         };
 
+        // Per-section authoritative scalar configs (budget, salaryPlan, creditCard, emergencyFund)
+        if (isPlainObject(local.budget) || isPlainObject(incoming.budget)) {
+            merged.budget = clone(preferIncomingSection('budget')
+                ? (incoming.budget || local.budget)
+                : (local.budget || incoming.budget));
+        }
+        if (isPlainObject(local.salaryPlan) || isPlainObject(incoming.salaryPlan)) {
+            merged.salaryPlan = clone(preferIncomingSection('salaryPlan')
+                ? (incoming.salaryPlan || local.salaryPlan)
+                : (local.salaryPlan || incoming.salaryPlan));
+        }
+        if (isPlainObject(local.creditCardConfigs) || isPlainObject(incoming.creditCardConfigs)) {
+            merged.creditCardConfigs = clone(preferIncomingSection('creditCardConfigs')
+                ? (incoming.creditCardConfigs || local.creditCardConfigs)
+                : (local.creditCardConfigs || incoming.creditCardConfigs));
+        }
+        if (isPlainObject(local.emergencyFundConfig) || isPlainObject(incoming.emergencyFundConfig)) {
+            merged.emergencyFundConfig = clone(preferIncomingSection('emergencyFundConfig')
+                ? (incoming.emergencyFundConfig || local.emergencyFundConfig)
+                : (local.emergencyFundConfig || incoming.emergencyFundConfig));
+        }
+
         // SmartWalletPro core collections
         if (Array.isArray(local.entries) || Array.isArray(incoming.entries)) {
             merged.entries = mergeRecordCollection(local.entries, incoming.entries, {
@@ -343,7 +497,11 @@
         }
 
         if (Array.isArray(local.accountRegistry) || Array.isArray(incoming.accountRegistry)) {
-            merged.accountRegistry = mergeAccountsRegistry(local.accountRegistry, incoming.accountRegistry, baseCtx);
+            const accCtx = {
+                ...baseCtx,
+                incomingIsNewer: preferIncomingSection('accounts')
+            };
+            merged.accountRegistry = mergeAccountsRegistry(local.accountRegistry, incoming.accountRegistry, accCtx);
         }
 
         const idCollections = [
@@ -425,21 +583,22 @@
             merged.typ = [...byVal.values()];
         }
 
-        // Merge fireData including its passiveIncomeSources collection
+        // Merge fireData using per-section timestamps for FIRE/FX scalars, categories, and record-level passiveIncomeSources
         if (isPlainObject(local.fireData) || isPlainObject(incoming.fireData)) {
             const lFire = isPlainObject(local.fireData) ? local.fireData : {};
             const iFire = isPlainObject(incoming.fireData) ? incoming.fireData : {};
+            const fireIncomingWins = preferIncomingSection('fireSettings');
+            const catIncomingWins = preferIncomingSection('categories');
             merged.fireData = {
-                ...(incomingIsNewer ? lFire : iFire),
-                ...(incomingIsNewer ? iFire : lFire),
+                ...(fireIncomingWins ? lFire : iFire),
+                ...(fireIncomingWins ? iFire : lFire),
                 categoryBuckets: {
-                    ...(incomingIsNewer ? (lFire.categoryBuckets || {}) : (iFire.categoryBuckets || {})),
-                    ...(incomingIsNewer ? (iFire.categoryBuckets || {}) : (lFire.categoryBuckets || {}))
+                    ...(catIncomingWins ? (lFire.categoryBuckets || {}) : (iFire.categoryBuckets || {})),
+                    ...(catIncomingWins ? (iFire.categoryBuckets || {}) : (lFire.categoryBuckets || {}))
                 },
-                exchangeRates: {
-                    ...(incomingIsNewer ? (lFire.exchangeRates || {}) : (iFire.exchangeRates || {})),
-                    ...(incomingIsNewer ? (iFire.exchangeRates || {}) : (lFire.exchangeRates || {}))
-                }
+                exchangeRates: clone(fireIncomingWins
+                    ? (isPlainObject(iFire.exchangeRates) && Object.keys(iFire.exchangeRates).length ? iFire.exchangeRates : (lFire.exchangeRates || {}))
+                    : (isPlainObject(lFire.exchangeRates) && Object.keys(lFire.exchangeRates).length ? lFire.exchangeRates : (iFire.exchangeRates || {})))
             };
             if (Array.isArray(lFire.passiveIncomeSources) || Array.isArray(iFire.passiveIncomeSources)) {
                 merged.fireData.passiveIncomeSources = mergeRecordCollection(
@@ -450,11 +609,23 @@
             }
         }
 
-        // Merge accountConfigs dictionary
-        if (isPlainObject(local.accountConfigs) || isPlainObject(incoming.accountConfigs)) {
+        // Merge accountConfigs cleanly aligned with merged accountRegistry (avoiding stale ghost/renamed keys)
+        if (Array.isArray(merged.accountRegistry) && merged.accountRegistry.length) {
+            const accIncomingWins = preferIncomingSection('accounts');
+            const rawConfigs = {
+                ...(accIncomingWins ? (local.accountConfigs || {}) : (incoming.accountConfigs || {})),
+                ...(accIncomingWins ? (incoming.accountConfigs || {}) : (local.accountConfigs || {}))
+            };
+            const cleanConfigs = {};
+            for (const a of merged.accountRegistry) {
+                cleanConfigs[a.name] = { ...(rawConfigs[a.name] || {}), ...a };
+            }
+            merged.accountConfigs = cleanConfigs;
+        } else if (isPlainObject(local.accountConfigs) || isPlainObject(incoming.accountConfigs)) {
+            const accIncomingWins = preferIncomingSection('accounts');
             merged.accountConfigs = {
-                ...(incomingIsNewer ? (local.accountConfigs || {}) : (incoming.accountConfigs || {})),
-                ...(incomingIsNewer ? (incoming.accountConfigs || {}) : (local.accountConfigs || {}))
+                ...(accIncomingWins ? (local.accountConfigs || {}) : (incoming.accountConfigs || {})),
+                ...(accIncomingWins ? (incoming.accountConfigs || {}) : (local.accountConfigs || {}))
             };
         }
 
@@ -469,13 +640,30 @@
             }
         }
 
-        // Merge settings object
+        // Merge settings object including per-section timestamps and synced UI preferences
         const lSettings = isPlainObject(local.settings) ? local.settings : {};
         const iSettings = isPlainObject(incoming.settings) ? incoming.settings : {};
+        const mergedSectionUpdatedAt = {};
+        for (const section of SECTION_KEYS) {
+            const lSec = parseTimestamp(lSettings.sectionUpdatedAt && lSettings.sectionUpdatedAt[section]);
+            const iSec = parseTimestamp(iSettings.sectionUpdatedAt && iSettings.sectionUpdatedAt[section]);
+            const maxSec = Math.max(lSec, iSec);
+            if (maxSec > 0) mergedSectionUpdatedAt[section] = maxSec;
+        }
+        const prefIncomingWins = preferIncomingSection('preferences');
+        const lPrefs = isPlainObject(lSettings.preferences) ? lSettings.preferences : {};
+        const iPrefs = isPlainObject(iSettings.preferences) ? iSettings.preferences : {};
+        const mergedPrefs = {
+            ...(prefIncomingWins ? lPrefs : iPrefs),
+            ...(prefIncomingWins ? iPrefs : lPrefs)
+        };
         merged.settings = {
             ...(incomingIsNewer ? lSettings : iSettings),
             ...(incomingIsNewer ? iSettings : lSettings),
             deletedIds: mergedDeleted,
+            sectionUpdatedAt: mergedSectionUpdatedAt,
+            preferences: mergedPrefs,
+            hasUserData: Boolean(lSettings.hasUserData || iSettings.hasUserData || !localIsPristine || !incomingIsPristine),
             lastModified: Math.max(localTs, incomingTs)
         };
 
@@ -515,7 +703,10 @@
             const out = {};
             const keys = Object.keys(value).sort();
             for (const k of keys) {
-                if (keyName === 'settings' && (k === 'lastModified' || k === 'lastBackupDate' || k === 'lastSyncedAt')) {
+                if (keyName === 'settings' && (k === 'lastModified' || k === 'lastBackupDate' || k === 'lastSyncedAt' || k === 'sectionUpdatedAt' || k === 'hasUserData')) {
+                    continue;
+                }
+                if (keyName === 'settings' && k === 'preferences' && isPlainObject(value[k]) && Object.keys(value[k]).length === 0) {
                     continue;
                 }
                 if (value[k] === undefined) continue;
@@ -1126,11 +1317,12 @@
 
             const localState = getLocalState();
             if (rawCloudJson == null || (typeof rawCloudJson === 'string' && !rawCloudJson.trim())) {
-                // No backup in Drive yet -> push local state up if it has meaningful data
-                if (typeof uploadMergedState === 'function') {
+                // Only push local state up when it contains real user data (never upload an empty pristine default shell)
+                if (!isUninitializedDefaultState(localState) && typeof uploadMergedState === 'function') {
                     uploadMergedState(localState);
+                    return { status: 'cloud_empty_pushed_local' };
                 }
-                return { status: 'cloud_empty_pushed_local' };
+                return { status: 'cloud_and_local_empty' };
             }
 
             const parsed = parseIncomingBackupJson(rawCloudJson, validateIncoming);
@@ -1217,6 +1409,9 @@
         getRecoveryBackupsKey,
         getEffectiveSyncTimestamp,
         ensureSyncSettings,
+        SECTION_KEYS,
+        stampChangedSections,
+        isUninitializedDefaultState,
         markRecordDeleted,
         clearRecordDeleted,
         mergeSyncStates,

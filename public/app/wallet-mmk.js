@@ -45,7 +45,7 @@
         $('mmkRows').innerHTML=rows.map(r=>`<article class="mmk-row"><button type="button" class="mmk-row-main" data-mmk-action="edit" data-id="${esc(r.entryId)}"><span class="mmk-row-copy"><span class="mmk-row-date">${esc(r.date)} · ${labels[r.kind]}</span><b>${esc(r.category)}</b><small>${esc(movementText(r))}</small>${r.fee?'<small>ဝန်ဆောင်ခ '+esc(money(r.fee))+'</small>':''}</span><span class="mmk-row-value ${r.amount>0?'text-inc':r.amount<0?'text-exp':''}">${r.kind==='internal'&&r.amount===0?'↔ '+num(r.principal):(r.amount>0?'+':'')+num(r.amount)}<small>MMK</small><span class="mmk-running">လက်ကျန်<br>${num(r.balance)}</span></span></button><button type="button" class="entry-delete" data-mmk-action="delete" data-id="${esc(r.entryId)}" aria-label="${esc(r.category+' ဖျက်ရန်')}">×</button></article>`).join('')||'<div class="empty-state">ဤလအတွက် စာရင်းမရှိသေးပါ</div>';
         document.querySelectorAll('.mmk-filters button').forEach(b=>{b.classList.toggle('active',b.dataset.id===filter);b.setAttribute('aria-pressed',String(b.dataset.id===filter));});
     };
-    $('mmkAccount').addEventListener('change',()=>{localStorage.setItem('mmkLedgerAccountId',$('mmkAccount').value);renderLedger();});
+    $('mmkAccount').addEventListener('change',()=>{const val=$('mmkAccount').value;localStorage.setItem('mmkLedgerAccountId',val);if(window.WalletApp&&WalletApp.savePreference)WalletApp.savePreference('mmkLedgerAccountId',val);renderLedger();});
     function openAccount(id){WalletApp.openWalletTools('accounts');const b=[...document.querySelectorAll('#walletToolBody [data-wallet-action="account"]')].find(b=>b.dataset.id===id);if(b)b.click();}
     function entryForm(type,a){
         const d=buildWalletData();

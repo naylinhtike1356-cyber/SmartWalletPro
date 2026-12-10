@@ -1,7 +1,7 @@
 {
   "applicationId": "com.example.smartwalletpro",
-  "versionCode": 7,
-  "versionName": "2.4.0",
+  "versionCode": 8,
+  "versionName": "2.4.1",
   "downloadUrl": "https://github.com/naylinhtike1356-cyber/SmartWalletPro/raw/refs/heads/main/public/downloads/SmartWalletPro.apk",
-  "releaseNotes": "Google Drive Auto-Backup၊ MobileApp ↔ WebApp နှစ်ဖက် အလိုအလျောက် Sync၊ Offline Basic Mode (Local Device Vault) နှင့် App ထဲမှ တိုက်ရိုက် Update တင်နိုင်သော စနစ်အသစ် ထည့်သွင်းထားပါသည်။ WebApp ကို https://smart-wallet-pro-blush.vercel.app/app တွင် တူညီသော Gmail ဖြင့် တိုက်ရိုက် ချိတ်ဆက်အသုံးပြုနိုင်ပါသည်။"
+  "releaseNotes": "Full-Profile Cloud Sync (v2.4.1): ငွေဝင်/ထွက်စာရင်းသာမက ဘတ်ဂျက်၊ ဘဏ်အကောင့်များ၊ လက်ကျန်များ၊ ပန်းတိုင်၊ လစာခွဲဝေမှု၊ FIRE/ငွေလဲနှုန်း၊ လစဉ်စရိတ်၊ MMK Ledger နှင့် Dark Mode အပါအဝင် ဒေတာအားလုံး MobileApp ↔ WebApp တစ်ထပ်တည်း တူညီအောင် အဆင့်မြှင့်တင်ထားပါသည်။"
 }

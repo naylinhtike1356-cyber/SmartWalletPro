@@ -145,7 +145,34 @@
     const knownKeys = ['entries','acc','cat','typ','budget','recurring','curr','budgetHistory','bankEntries','fireData','accountConfigs','logicalBuckets','creditCardConfigs','financialGoals','sinkingFunds','salaryPlan','emergencyFundConfig','savingsMigrationCompleted'];
     let meta = {}, selectedTool = 'accounts';
     let smsDraft = null;
+    let lastCommittedSnapshot = null;
     function remember(d) { meta = Object.fromEntries(Object.entries(d).filter(([k]) => !knownKeys.includes(k))); }
+    function applySyncedPreferencesToUI(d) {
+        const prefs = d && d.settings && d.settings.preferences;
+        if (!prefs || typeof prefs !== 'object') return;
+        if (typeof prefs.darkMode === 'boolean') {
+            document.body.classList.toggle('dark-mode', prefs.darkMode);
+            if ($('darkModeToggle')) $('darkModeToggle').checked = prefs.darkMode;
+            localStorage.setItem('darkMode', prefs.darkMode ? 'true' : 'false');
+        }
+        if (typeof prefs.mmkLedgerAccountId === 'string' && prefs.mmkLedgerAccountId) {
+            localStorage.setItem('mmkLedgerAccountId', prefs.mmkLedgerAccountId);
+            if ($('mmkAccount') && [...$('mmkAccount').options].some(o => o.value === prefs.mmkLedgerAccountId)) {
+                $('mmkAccount').value = prefs.mmkLedgerAccountId;
+            }
+        }
+        if (typeof prefs.lastAcc === 'string' && prefs.lastAcc) localStorage.setItem('lastAcc', prefs.lastAcc);
+        if (typeof prefs.lastType === 'string' && prefs.lastType) localStorage.setItem('lastType', prefs.lastType);
+        if (typeof prefs.lastCurr === 'string' && prefs.lastCurr) localStorage.setItem('lastCurr', prefs.lastCurr);
+    }
+    function savePreference(key, value) {
+        if (!syncCtrl.canSaveCurrentState()) return;
+        const d = buildWalletData();
+        S.ensureSyncSettings(d);
+        d.settings.preferences[key] = value;
+        applyWalletData(d);
+        saveState();
+    }
     function recovery(reason) {
         const activeKey = getStateStorageKey();
         const recKey = S.getRecoveryBackupsKey(activeKey);
@@ -167,16 +194,35 @@
         d.typ = d.typ || [{name:'Expense',val:'exp',beh:-1},{name:'Income',val:'inc',beh:1},{name:'Transfer',val:'tra',beh:0}];
         for (const t of [{name:'Expense',val:'exp',beh:-1},{name:'Income',val:'inc',beh:1},{name:'Transfer',val:'tra',beh:0}]) if (!d.typ.some(x => x.val === t.val)) d.typ.push(t);
         d.budget = d.budget || {start:'',end:'',limit:0,currency:'KRW'};
-        d.fireData = {...defaultFireData, ...d.fireData};
-        d.accountConfigs = d.accountConfigs || {};
-        accountConfigs = d.accountConfigs;
+        d.fireData = {
+            ...defaultFireData,
+            ...(d.fireData || {}),
+            exchangeRates: { ...((d.fireData && d.fireData.exchangeRates) || defaultFireData.exchangeRates) },
+            categoryBuckets: { ...((d.fireData && d.fireData.categoryBuckets) || {}) },
+            passiveIncomeSources: Array.isArray(d.fireData && d.fireData.passiveIncomeSources) ? d.fireData.passiveIncomeSources : [],
+            projection: { ...defaultFireData.projection, ...((d.fireData && d.fireData.projection) || {}) }
+        };
+        d.accountConfigs = { ...(d.accountConfigs || {}) };
+        // Assign every state global cleanly without merging stale defaults from an empty browser session
+        entries = d.entries;
+        accounts = d.acc;
+        categories = d.cat;
+        types = d.typ;
+        budget = { ...d.budget };
+        recurring = d.recurring;
+        currencies = d.curr;
+        budgetHistory = d.budgetHistory;
+        bankEntries = d.bankEntries;
         fireData = d.fireData;
+        accountConfigs = d.accountConfigs;
+        logicalBuckets = d.logicalBuckets;
+        creditCardConfigs = { ...(d.creditCardConfigs || {}) };
         financialGoals = d.financialGoals;
-        salaryPlan = d.salaryPlan || {salaryDay:15,netSalaryExpected:0,currency:d.budget.currency,rules:[]};
-        creditCardConfigs = d.creditCardConfigs || {};
-        emergencyFundConfig = d.emergencyFundConfig || {targetMonths:6,monthlyLivingTarget:0,locked:true};
+        sinkingFunds = d.sinkingFunds;
+        salaryPlan = { ...(d.salaryPlan || {salaryDay:15,netSalaryExpected:0,currency:d.budget.currency,rules:[]}) };
+        emergencyFundConfig = { ...(d.emergencyFundConfig || {targetMonths:6,monthlyLivingTarget:0,locked:true}) };
+        savingsMigrationCompleted = Boolean(d.savingsMigrationCompleted);
         remember(d);
-        base.apply(d);
     };
     function autoBackupToCloudNow(stateObj) {
         if (syncCtrl.getEntryMode() !== S.ENTRY_MODE_FULL || !S.getUserIdFromUser(user)) return;
@@ -236,10 +282,14 @@
         const d = buildWalletData();
         S.ensureSyncSettings(d);
         if (!opts.preserveTimestamp) {
-            d.settings.lastModified = Math.max(Date.now(), S.getEffectiveSyncTimestamp(d) + 1);
+            const now = Math.max(Date.now(), S.getEffectiveSyncTimestamp(d) + 1);
+            S.stampChangedSections(lastCommittedSnapshot, d, now);
+            d.settings.lastModified = now;
+            d.settings.hasUserData = true;
         }
         const json = JSON.stringify(d);
         applyWalletData(d);
+        lastCommittedSnapshot = JSON.parse(json);
         walletMirrorPaused = true;
         try {
             localStorage.setItem(activeKey, json);
@@ -260,6 +310,7 @@
                     const canonical = E.normalize(repairWalletData(JSON.parse(saved)));
                     applyWalletData(canonical);
                     const canonicalJson = JSON.stringify(canonical);
+                    lastCommittedSnapshot = JSON.parse(canonicalJson);
                     walletMirrorPaused = true;
                     try {
                         localStorage.setItem(activeKey, canonicalJson);
@@ -320,8 +371,28 @@
         try { applyWalletData(d); persistWalletData(); initDropdowns(); updateUI(); }
         catch (e) { applyWalletData(previous); throw e; }
     }
+    initBudgetDates = function () {
+        // Populate display values WITHOUT triggering saveBudget() / lastModified mutations on empty devices!
+        const n = new Date();
+        const fallbackStart = getLocalDateString(new Date(n.getFullYear(), n.getMonth(), 1));
+        const fallbackEnd = getLocalDateString(new Date(n.getFullYear(), n.getMonth() + 1, 0));
+        if (!budget.start) budget.start = fallbackStart;
+        if (!budget.end) budget.end = fallbackEnd;
+        if ($('bgStart')) $('bgStart').value = budget.start;
+        if ($('bgEnd')) $('bgEnd').value = budget.end;
+        if ($('bgLimit')) $('bgLimit').value = budget.limit;
+        if ($('bgCurrency')) $('bgCurrency').value = budget.currency;
+        if ($('budgetScope')) $('budgetScope').value = budget.scope || 'all';
+    };
+    toggleDarkMode = function () {
+        const isDark = document.body.classList.toggle('dark-mode');
+        localStorage.setItem('darkMode', isDark ? 'true' : 'false');
+        if ($('darkModeToggle')) $('darkModeToggle').checked = isDark;
+        savePreference('darkMode', isDark);
+    };
     function renderWithoutViewJump() {
         const savedYear = currentDate.getFullYear(), savedMonth = currentDate.getMonth(), savedDay = currentDate.getDate();
+        applySyncedPreferencesToUI(buildWalletData());
         initDropdowns();
         initBudgetDates();
         refreshWealthInputs();
@@ -329,6 +400,8 @@
         updateUI();
         renderLedger();
         renderControlCenter();
+        if ($('recurringModal') && $('recurringModal').style.display === 'block') renderRecurringList();
+        if ($('walletToolsModal') && $('walletToolsModal').style.display === 'flex') renderTools();
         updateProfileCardUI();
         updateSyncStatusUI();
     }
@@ -379,6 +452,7 @@
             }
         }
         applyWalletData(loaded || defaultEmptyWalletData());
+        lastCommittedSnapshot = JSON.parse(JSON.stringify(buildWalletData()));
         syncCtrl.setLoadedStorageKey(activeKey);
         return Boolean(loaded && hasMeaningfulWalletData(loaded));
     }
@@ -545,6 +619,7 @@
             normalizeMerged: obj => E.normalize(repairWalletData(obj)),
             applyAndRenderState: (merged) => {
                 applyWalletData(merged);
+                lastCommittedSnapshot = JSON.parse(JSON.stringify(buildWalletData()));
                 renderWithoutViewJump();
             },
             persistMergedState: () => {
@@ -553,6 +628,7 @@
             rollbackState: (previousSnapshot, err) => {
                 console.error('Rolled back after cloud sync render error:', err);
                 applyWalletData(previousSnapshot);
+                lastCommittedSnapshot = JSON.parse(JSON.stringify(buildWalletData()));
                 try { renderWithoutViewJump(); } catch (_) {}
                 lastSyncError = 'Sync rollback: ' + (err && err.message ? err.message : 'Render failed');
                 updateSyncStatusUI(lastSyncError);
@@ -842,6 +918,7 @@
             }
 
             // Render UI
+            applySyncedPreferencesToUI(buildWalletData());
             initDropdowns();
             initBudgetDates();
             syncMonthPicker();
@@ -1350,7 +1427,8 @@
         recoverFromLocalVaultIfNeeded,
         updateSyncStatusUI,
         autoSyncFromCloud,
-        autoBackupToCloudNow
+        autoBackupToCloudNow,
+        savePreference
     };
     window.renderLogicalBucketsList=function(){
         let el=$('walletLogicalBuckets');
