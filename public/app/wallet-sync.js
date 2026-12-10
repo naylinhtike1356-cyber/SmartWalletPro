@@ -398,9 +398,15 @@
 
     function mergeAccountsRegistry(localList, incomingList, ctx) {
         const merged = mergeRecordCollection(localList, incomingList, { ...ctx, idOf: a => a.id || a.name });
-        // Deduplicate by name in case an older backup lacked an account ID for the same account name
+        const mergedDeleted = (ctx && ctx.mergedDeleted) || {};
+        const fallbackTs = Math.max((ctx && ctx.localTs) || 0, (ctx && ctx.incomingTs) || 0);
+        // Filter out accounts whose ID or 'acc:<name>' was tombstoned after their last update, then deduplicate by name
         const byName = new Map();
         for (const acc of merged) {
+            const accTs = getRecordUpdatedAt(acc, fallbackTs);
+            const idDelTs = parseTimestamp(mergedDeleted[String(acc.id)]);
+            const nameDelTs = parseTimestamp(mergedDeleted['acc:' + acc.name]);
+            if (idDelTs > accTs || nameDelTs > accTs) continue;
             const prev = byName.get(acc.name);
             if (!prev) {
                 byName.set(acc.name, acc);

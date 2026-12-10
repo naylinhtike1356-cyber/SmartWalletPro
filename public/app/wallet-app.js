@@ -37,7 +37,7 @@
     function defaultEmptyWalletData() {
         return E.normalize({
             entries: [],
-            acc: ["🏦 Hana Bank", "💰 Hana Savings", "💳 Hana Credit", "🏦 JB Bank", "🇲🇲 KBZ Pay", "💵 Cash"],
+            acc: ["🏦 Bank", "💵 Cash"],
             cat: ["🍔 Food", "🚌 Transport", "🛍️ Shopping", "🏠 Rent", "💡 Bills", "💊 Health", "🎉 Entertainment", "🎓 Education", "🧧 Donation"],
             curr: ["KRW", "MMK", "USD"],
             typ: [{name:"💸 Expense", val:"exp", beh:-1}, {name:"💰 Income", val:"inc", beh:1}, {name:"🔄 Transfer", val:"tra", beh:0}],
@@ -48,7 +48,7 @@
             fireData: {...defaultFireData},
             accountConfigs: {},
             logicalBuckets: [],
-            creditCardConfigs: { statementBalance: 0, unbilledPurchases: 0, previousUnpaid: 0, minimumDue: 0, paymentDueDay: 15, billingCycleCloseDay: 30, autoPaySourceAcc: "🏦 Hana Bank" },
+            creditCardConfigs: { statementBalance: 0, unbilledPurchases: 0, previousUnpaid: 0, minimumDue: 0, paymentDueDay: 15, billingCycleCloseDay: 30, autoPaySourceAcc: "🏦 Bank" },
             financialGoals: [],
             sinkingFunds: [],
             salaryPlan: { salaryDay: 25, netSalaryExpected: 0, currency: 'KRW', rules: [] },
@@ -1232,7 +1232,12 @@
             const safe=E.safeToSpend(d),plan=E.salary(d),month=E.localDate().slice(0,7);
             body.innerHTML=`<h4>အသုံးပြုရန် လက်ကျန် ${money(safe.safeToSpend,safe.currency)}</h4><p style="font-size:12px;line-height:1.9">နေ့စဉ်သုံးအကောင့် ${money(safe.operatingCash,safe.currency)} − ကတ်ကြွေး ${money(safe.ccDue,safe.currency)} − ပုံသေစရိတ် ${money(safe.fixedBills,safe.currency)} − ပန်းတိုင်လိုသေးငွေ ${money(safe.goalsDue,safe.currency)} − အရေးပေါ်ဖယ်ငွေ ${money(safe.efDue,safe.currency)}။ စုငွေ၊ အရေးပေါ်ငွေနှင့် သတ်မှတ်ရန်ပုံငွေအကောင့်များကို နေ့စဉ်သုံးငွေထဲ မထည့်ထားပါ။</p><h4>လစာခွဲဝေမှု</h4><p>လစာ ${money(d.salaryPlan.netSalaryExpected||0,d.salaryPlan.currency||safe.currency)} · ခွဲဝေမှု ${money(plan.total,d.salaryPlan.currency||safe.currency)}</p><p style="color:var(--danger)">${esc(plan.errors.join(' · '))}</p>${button('plan-salary','','လစာခွဲဝေမှု ပြင်ရန်')}${button('plan-settle','','ကတ်ကြွေးဆပ်မှု မှတ်တမ်းတင်ရန်')}${d.logicalBuckets.some(b=>b.purpose==='emergency')?button('plan-emergency','','အရေးပေါ်ရန်ပုံငွေ ထုတ်ယူရန်'):''}<h4>ပန်းတိုင်များ</h4>${button('plan-newgoal','','+ ပန်းတိုင်အသစ်')}${d.financialGoals.map(g=>{const b=d.logicalBuckets.find(b=>b.id===g.bucketId),funded=E.funded(d,g.bucketId,month,g.currency);return `<div class="section-container"><b>${esc(g.name)}</b><p>${money(b?b.balance:0,g.currency)} / ${money(g.target,g.currency)}</p><p>ယခုလ ထည့်ပြီး ${money(Math.max(0,funded),g.currency)} · လိုသေး ${money(Math.max(0,g.monthlyContribution-funded),g.currency)}</p>${button('fund-goal',g.bucketId,'ဤပန်းတိုင်သို့ လွှဲရန်')}${button('plan-editgoal',g.id,'ပန်းတိုင်ပြင်ရန်')}</div>`;}).join('')}`;
         }
-        if(selectedTool==='accounts') body.innerHTML=`<p>အမည်ပြောင်းသော်လည်း account ID နှင့် စာရင်းအဟောင်းများ ဆက်လက်ချိတ်ဆက်ထားမည်။ ပိတ်ထားသောအကောင့်လက်ကျန်များလည်း တွက်ချက်မှုတွင် ပါဝင်သည်။</p>${button('account','','+ အကောင့်အသစ်')}${d.accountRegistry.map(a=>`<div style="border-top:1px solid var(--border);padding:8px 0"><b>${esc(a.name)}</b><small> · ${esc(a.role)} · ${a.currency}${a.archived?' · Archived':''}</small>${button('account',a.id,'ပြင်ဆင် / လက်ကျန်ညှိ')}</div>`).join('')}`;
+        if(selectedTool==='accounts') {
+            const usages = new Map(d.accountRegistry.map(a => [a.id, E.accountUsage(d, a.id)]));
+            const unusedIds = d.accountRegistry.filter(a => usages.get(a.id).total === 0).map(a => a.id);
+            const cleanableCount = unusedIds.length >= d.accountRegistry.length ? Math.max(0, unusedIds.length - 1) : unusedIds.length;
+            body.innerHTML=`<p>အမည်ပြောင်းသော်လည်း account ID နှင့် စာရင်းအဟောင်းများ ဆက်လက်ချိတ်ဆက်ထားမည်။ စာရင်းမရှိသော မလိုအပ်သည့်အကောင့်များကို တိုက်ရိုက်ဖျက်နိုင်ပြီး၊ စာရင်းရှိပြီးသားအကောင့်များကို Archived ပိတ်ထားနိုင်သည်။</p>${button('account','','+ အကောင့်အသစ်')}${cleanableCount>0?`<button type="button" class="data-btn text-exp" data-wallet-action="accounts-clean-unused" data-id="">🧹 စာရင်းမရှိသော အကောင့်အလွတ် (${cleanableCount} ခု) အကုန်ဖျက်ရန်</button>`:''}${d.accountRegistry.map(a=>{const u=usages.get(a.id);const canDel=u.total===0&&d.accountRegistry.length>1;return `<div style="border-top:1px solid var(--border);padding:10px 0"><b>${esc(a.name)}</b><small> · ${esc(a.role)} · ${a.currency} · ${u.entries} စာရင်း${a.archived?' · Archived':''}</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button type="button" class="data-btn" style="flex:1;margin:0;justify-content:center" data-wallet-action="account" data-id="${esc(a.id)}">ပြင်ဆင် / လက်ကျန်ညှိ</button>${canDel?`<button type="button" class="data-btn text-exp" style="flex:0 0 auto;width:auto;margin:0;padding:8px 12px" data-wallet-action="account-delete" data-id="${esc(a.id)}">🗑️ ဖျက်ရန်</button>`:(!a.archived&&u.entries>0?`<button type="button" class="data-btn" style="flex:0 0 auto;width:auto;margin:0;padding:8px 12px" data-wallet-action="account-archive" data-id="${esc(a.id)}">📦 ပိတ်ထားရန်</button>`:'')}</div></div>`;}).join('')}`;
+        }
         if(selectedTool==='buckets') body.innerHTML=`<p>အမည်အဟောင်းကို မှန်ကန်သော ငွေစုအကောင့်နှင့် ချိတ်ပါ။ ဤလုပ်ဆောင်မှုက ငွေလွှဲခြင်း မဟုတ်ပါ။</p>${(d.logicalBuckets||[]).map(b=>`<div style="border-top:1px solid var(--border);padding:10px 0"><b>${esc(b.name)}</b><p>${esc(b.physicalAcc||'မချိတ်ရသေး')} · ${b.balance.toLocaleString()}</p><select id="link_${esc(b.id)}">${option('','ငွေစုအကောင့် ရွေးပါ')}${d.accountRegistry.filter(a=>!a.archived&&['savings','emergency','sinking'].includes(a.role)).map(a=>option(a.id,a.name+' ('+a.currency+')',b.physicalAccountId===a.id)).join('')}</select>${button('link',b.id,'ချိတ်ဆက်မှု Preview')}</div>`).join('') || '<p>ရန်ပုံငွေမရှိသေးပါ။</p>'}`;
         if(selectedTool==='pairs') body.innerHTML=`<p>နေ့၊ ပမာဏ၊ ငွေကြေးတူသော ထွက်ငွေနှင့် ဝင်ငွေ ဖြစ်နိုင်ခြေများသာ ဖြစ်သည်။ မိမိပိုင်အကောင့်နှစ်ဖက်လွှဲမှု ဖြစ်ကြောင်း စစ်ပြီးမှ ပေါင်းပါ။ လက်ကျန်မပြောင်းဘဲ ဝင်ငွေ/အသုံးစရိတ် ထပ်တွက်မှုကို ဖယ်မည်။</p>${E.duplicateCandidates(d).map(p=>`<div class="section-container"><b>${p.date} · ${money(p.amount,p.currency)}</b><p>${esc(p.from)} → ${esc(p.to)}</p><button class="data-btn" data-wallet-action="pair" data-id="${esc(p.fromId)}" data-to="${esc(p.toId)}">လွှဲမှုအဖြစ် ပေါင်းရန် Preview</button></div>`).join('') || '<p>တွဲစစ်ရန် စာရင်း မတွေ့ပါ။</p>'}`;
         if(selectedTool==='sms') body.innerHTML=`<p>အလိုအလျောက် မသွင်းနိုင်သော SMS များကို ဤနေရာတွင် စစ်ဆေးပါ။</p><button class="data-btn" type="button" onclick="WalletSms.open()">SMS အော်တိုနှင့် မှတ်တမ်း</button>${d.smsInbox.filter(s=>s.status==='pending').map(s=>smsReviewHtml(d,s)).join('') || '<p>စစ်ဆေးရန် SMS မရှိပါ။</p>'}`;
@@ -1257,7 +1262,11 @@
     }
     function accountForm(id) {
         const d=buildWalletData(),a=d.accountRegistry.find(a=>a.id===id);
-        $('walletToolBody').innerHTML=`<h4>${a?'အကောင့်ပြင်ဆင်ရန်':'အကောင့်အသစ်'}</h4><label>အမည်</label><input id="walletAccountName" value="${esc(a?a.name:'')}"><label>အကောင့်အမျိုးအစား</label><select id="walletAccountRole">${[['operating','နေ့စဉ်သုံး ဘဏ်'],['cash','လက်ငင်းငွေ'],['savings','စုငွေ'],['emergency','အရေးပေါ်ငွေ'],['sinking','သတ်မှတ်ရန်ပုံငွေ'],['credit_card','အကြွေးဝယ်ကတ်']].map(([v,n])=>option(v,n,a&&a.role===v)).join('')}</select><label>ငွေကြေး</label><select id="walletAccountCurrency">${currencies.map(c=>option(c,c,a&&a.currency===c)).join('')}</select><label><input id="walletAccountArchived" type="checkbox" ${a&&a.archived?'checked':''}> ပိတ်ထားသောအကောင့် (Archived)</label>${button('account-save',id,'သိမ်းဆည်းရန်')}${a?`<hr><p>ဘဏ်/ကတ် statement နှင့် ညှိရန်။ ကတ်ကြွေးကို အနုတ်ပမာဏဖြင့် ဖြည့်ပါ။ ယင်းညှိမှုကို ဝင်ငွေ/အသုံးစရိတ် မတွက်ပါ။</p><label>Statement လက်ကျန် (${a.currency})</label><input type="number" step="any" id="statementActual"><label>Statement ရက်စွဲ</label><input type="date" id="statementDate" value="${E.localDate()}">${button('statement',id,'အရင်/အပြီး Preview')}`:''}`;
+        const usage=a?E.accountUsage(d,a.id):null;
+        const deleteBlock=a?(usage.total===0&&d.accountRegistry.length>1
+            ? `<hr><button type="button" class="data-btn text-exp" style="justify-content:center" data-wallet-action="account-delete" data-id="${esc(a.id)}">🗑️ ဤအကောင့်ကို ဖျက်ရန်</button>`
+            : `<hr><small class="field-hint">${usage.entries>0?`ဤအကောင့်တွင် စာရင်း ${usage.entries} ခု ရှိနေသဖြင့် လက်ကျန်မပျက်အောင် အထက်ပါ Archived ကို အမှန်ခြစ်ပြီး ပိတ်ထားနိုင်ပါသည်။`:'အနည်းဆုံး အကောင့် ၁ ခု ချန်ထားရပါမည်။'}</small>`):'';
+        $('walletToolBody').innerHTML=`<h4>${a?'အကောင့်ပြင်ဆင်ရန်':'အကောင့်အသစ်'}</h4><label>အမည်</label><input id="walletAccountName" value="${esc(a?a.name:'')}"><label>အကောင့်အမျိုးအစား</label><select id="walletAccountRole">${[['operating','နေ့စဉ်သုံး ဘဏ်'],['cash','လက်ငင်းငွေ'],['savings','စုငွေ'],['emergency','အရေးပေါ်ငွေ'],['sinking','သတ်မှတ်ရန်ပုံငွေ'],['credit_card','အကြွေးဝယ်ကတ်']].map(([v,n])=>option(v,n,a&&a.role===v)).join('')}</select><label>ငွေကြေး</label><select id="walletAccountCurrency">${currencies.map(c=>option(c,c,a&&a.currency===c)).join('')}</select><label><input id="walletAccountArchived" type="checkbox" ${a&&a.archived?'checked':''}> ပိတ်ထားသောအကောင့် (Archived)</label>${button('account-save',id,'သိမ်းဆည်းရန်')}${a?`<hr><p>ဘဏ်/ကတ် statement နှင့် ညှိရန်။ ကတ်ကြွေးကို အနုတ်ပမာဏဖြင့် ဖြည့်ပါ။ ယင်းညှိမှုကို ဝင်ငွေ/အသုံးစရိတ် မတွက်ပါ။</p><label>Statement လက်ကျန် (${a.currency})</label><input type="number" step="any" id="statementActual"><label>Statement ရက်စွဲ</label><input type="date" id="statementDate" value="${E.localDate()}">${button('statement',id,'အရင်/အပြီး Preview')}`:''}${deleteBlock}`;
     }
     document.addEventListener('click',async event=> {
         const el=event.target.closest('[data-wallet-action]');if(!el)return;
@@ -1279,7 +1288,35 @@
                 else {if(d.accountRegistry.some(a=>a.name===name))throw new Error('အကောင့်အမည် ထပ်နေပါသည်');a={id:'acc_'+E.uid(),name};d.accountRegistry.push(a);}
                 a.role=$('walletAccountRole').value;a.currency=$('walletAccountCurrency').value;a.archived=$('walletAccountArchived').checked;a.updatedAt=Date.now();
                 S.clearRecordDeleted(d, a.id);
+                S.clearRecordDeleted(d, 'acc:' + a.name);
                 commit(d);openWalletTools('accounts');
+            }
+            if(action==='account-delete') {
+                const d=buildWalletData(),a=d.accountRegistry.find(x=>x.id===id);if(!a)return;
+                const usage=E.accountUsage(d,id);
+                if(usage.total>0){E.deleteAccount(d,id);return;}
+                if(!await showCustomConfirm('အကောင့်ဖျက်ရန်',`"${a.name}" အကောင့်ကို အပြီးဖျက်မှာ သေချာပါသလား? (ဖုန်းနှင့် WebApp နှစ်ဖက်လုံးမှ ပျောက်သွားပါမည်)`,'🗑️'))return;
+                commit(E.deleteAccount(d,id));
+                showToast('အကောင့်ကို ဖျက်ပြီးပါပြီ');
+                openWalletTools('accounts');
+            }
+            if(action==='account-archive') {
+                const d=buildWalletData(),a=d.accountRegistry.find(x=>x.id===id);if(!a)return;
+                if(!await showCustomConfirm('အကောင့်ပိတ်ထားရန်',`"${a.name}" ကို ပိတ်ထားသောအကောင့် (Archived) အဖြစ် ပြောင်းမည်။ စာရင်းအဟောင်းနှင့် လက်ကျန်များ မပျက်ပါ။`,'📦'))return;
+                a.archived=true;a.updatedAt=Date.now();
+                commit(d);showToast('အကောင့်ကို ပိတ်ထားပြီးပါပြီ');
+                openWalletTools('accounts');
+            }
+            if(action==='accounts-clean-unused') {
+                let d=buildWalletData();
+                let targets=d.accountRegistry.filter(a=>E.accountUsage(d,a.id).total===0);
+                if(targets.length>=d.accountRegistry.length) targets=targets.slice(1);
+                if(!targets.length)return showToast('ဖျက်နိုင်သော အကောင့်အလွတ် မရှိပါ');
+                const names=targets.map(a=>'• '+a.name).join('\n');
+                if(!await showCustomConfirm('အကောင့်အလွတ်များ အကုန်ဖျက်ရန်',`စာရင်းမရှိသော အောက်ပါအကောင့် ${targets.length} ခုကို အပြီးဖျက်မည်:\n${names}`,'🧹'))return;
+                for(const t of targets) d=E.deleteAccount(d,t.id);
+                commit(d);showToast(`အကောင့် ${targets.length} ခု ဖျက်ပြီးပါပြီ`);
+                openWalletTools('accounts');
             }
             if(action==='link') {
                 const d=buildWalletData(),a=d.accountRegistry.find(a=>a.id===$('link_'+id).value);if(!a)throw new Error('အကောင့်ရွေးပါ');

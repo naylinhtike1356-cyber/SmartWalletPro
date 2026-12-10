@@ -1,7 +1,7 @@
 {
   "applicationId": "com.example.smartwalletpro",
-  "versionCode": 8,
-  "versionName": "2.4.1",
+  "versionCode": 9,
+  "versionName": "2.4.2",
   "downloadUrl": "https://github.com/naylinhtike1356-cyber/SmartWalletPro/raw/refs/heads/main/public/downloads/SmartWalletPro.apk",
-  "releaseNotes": "Full-Profile Cloud Sync (v2.4.1): ငွေဝင်/ထွက်စာရင်းသာမက ဘတ်ဂျက်၊ ဘဏ်အကောင့်များ၊ လက်ကျန်များ၊ ပန်းတိုင်၊ လစာခွဲဝေမှု၊ FIRE/ငွေလဲနှုန်း၊ လစဉ်စရိတ်၊ MMK Ledger နှင့် Dark Mode အပါအဝင် ဒေတာအားလုံး MobileApp ↔ WebApp တစ်ထပ်တည်း တူညီအောင် အဆင့်မြှင့်တင်ထားပါသည်။"
+  "releaseNotes": "အကောင့်စီမံခန့်ခွဲမှု အဆင့်မြှင့်တင်ခြင်း (v2.4.2): စီမံရန် → အကောင့် ထဲတွင် မလိုအပ်သော/နမူနာ အကောင့်များကို တစ်ခုချင်း 🗑️ ဖျက်နိုင်ခြင်း၊ စာရင်းမရှိသော အကောင့်အလွတ်များအားလုံးကို တစ်ချက်တည်း 🧹 ရှင်းလင်းဖျက်နိုင်ခြင်းနှင့် ဖျက်လိုက်သောအကောင့်များ MobileApp ↔ WebApp နှစ်ဖက်လုံးတွင် အပြီးပျောက်သွားအောင် Cloud Sync Tombstone ပံ့ပိုးထားပါသည်။"
 }

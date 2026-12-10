@@ -382,6 +382,45 @@
         (d.recurring || []).forEach(r => { if (r.accountId === id) r.account = r.fromAccount = a.name; if (r.toAccountId === id) r.toAccount = a.name; });
         return normalize(d);
     }
+    function accountUsage(input, id) {
+        const d = normalize(input), a = d.accountRegistry.find(x => x.id === id);
+        if (!a) return { exists: false, entries: 0, buckets: 0, recurring: 0, smsRules: 0, total: 0 };
+        const entryCount = (d.entries || []).filter(e => e.accountId === id || e.toAccountId === id || e.account === a.name || e.toAccount === a.name).length;
+        const bucketCount = (d.logicalBuckets || []).filter(b => b.physicalAccountId === id || b.physicalAcc === a.name).length;
+        const recurringCount = (d.recurring || []).filter(r => r.accountId === id || r.toAccountId === id || r.account === a.name || r.fromAccount === a.name || r.toAccount === a.name).length;
+        const smsRuleCount = ((d.smsAutoSettings && d.smsAutoSettings.rules) || []).filter(r => r.accountId === id).length;
+        return { exists: true, account: a, entries: entryCount, buckets: bucketCount, recurring: recurringCount, smsRules: smsRuleCount, total: entryCount + bucketCount + recurringCount + smsRuleCount };
+    }
+    function deleteAccount(input, id) {
+        const d = normalize(input), usage = accountUsage(d, id);
+        requireThat(usage.exists, 'အကောင့်ကို မတွေ့ပါ');
+        requireThat(d.accountRegistry.length > 1, 'အနည်းဆုံး အကောင့် ၁ ခု ချန်ထားရပါမည်');
+        if (usage.entries > 0) {
+            throw new Error(`ဤအကောင့်တွင် စာရင်း ${usage.entries} ခု ရှိနေသောကြောင့် တိုက်ရိုက်ဖျက်မရပါ။ လက်ကျန်မပျက်အောင် 'ပိတ်ထားသောအကောင့် (Archived)' လုပ်ထားနိုင်ပါသည်။`);
+        }
+        if (usage.buckets > 0) {
+            throw new Error(`ဤအကောင့်နှင့် ရန်ပုံငွေ ${usage.buckets} ခု ချိတ်ဆက်ထားပါသည်။ ရန်ပုံငွေချိတ်ဆက်မှု အရင်ပြောင်းပါ။`);
+        }
+        if (usage.recurring > 0) {
+            throw new Error(`ဤအကောင့်နှင့် လစဉ်ပုံသေစရိတ် ${usage.recurring} ခု ချိတ်ဆက်ထားပါသည်။ လစဉ်စရိတ် အရင်ဖျက်ပါ။`);
+        }
+        if (usage.smsRules > 0) {
+            throw new Error(`ဤအကောင့်နှင့် SMS အော်တို ${usage.smsRules} ခု ချိတ်ဆက်ထားပါသည်။ SMS အော်တိုချိတ်ဆက်မှု အရင်ဖယ်ပါ။`);
+        }
+        const a = usage.account;
+        d.accountRegistry = d.accountRegistry.filter(x => x.id !== id);
+        d.acc = d.accountRegistry.filter(x => !x.archived).map(x => x.name);
+        if (d.accountConfigs && Object.prototype.hasOwnProperty.call(d.accountConfigs, a.name)) {
+            delete d.accountConfigs[a.name];
+        }
+        const deletedAt = Date.now();
+        d.settings = d.settings || { deletedIds: {} };
+        d.settings.deletedIds = d.settings.deletedIds || {};
+        d.settings.deletedIds[String(a.id)] = deletedAt;
+        d.settings.deletedIds['acc:' + a.name] = deletedAt;
+        d.ledgerAudit.push({ id: uid(), action: 'delete-account', at: new Date().toISOString(), accountId: a.id, accountName: a.name });
+        return normalize(d);
+    }
     function linkBucket(input, bucketId, accountId) {
         const d = normalize(input), b = (d.logicalBuckets || []).find(b => b.id === bucketId), a = d.accountRegistry.find(a => a.id === accountId);
         requireThat(b && a && !a.archived && ['savings', 'emergency', 'sinking'].includes(a.role), 'ရန်ပုံငွေအတွက် ငွေစုအကောင့် ရွေးပါ');
@@ -546,5 +585,5 @@
         return s.toUpperCase().replace(/\s+/g,'');
     }
     function validSmsSender(value) {return /^(?:[0-9]{4,16}|[A-Z][A-Z0-9_.-]{1,31})$/.test(normalizeSmsSender(value));}
-    return {VERSION, clone, round, uid, role, dateValid, localDate, transfer, legs, validate, validateEntry, normalize, normalizeSmsSender, validSmsSender, postings, balances, totals, categoryBucket, bucket, budgetBreakdown, snapshot, budgetDays, advanceBudget, createEntry, salary, funded, safeToSpend, duplicateCandidates, reconcilePair, renameAccount, linkBucket, validateAllocations, allocate, accountLedger, legacyCandidates, resolveLegacy, reopenLegacy, merge};
+    return {VERSION, clone, round, uid, role, dateValid, localDate, transfer, legs, validate, validateEntry, normalize, normalizeSmsSender, validSmsSender, postings, balances, totals, categoryBucket, bucket, budgetBreakdown, snapshot, budgetDays, advanceBudget, createEntry, salary, funded, safeToSpend, duplicateCandidates, reconcilePair, renameAccount, accountUsage, deleteAccount, linkBucket, validateAllocations, allocate, accountLedger, legacyCandidates, resolveLegacy, reopenLegacy, merge};
 });

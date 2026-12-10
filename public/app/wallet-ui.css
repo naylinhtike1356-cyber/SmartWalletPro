@@ -127,6 +127,7 @@ details[open]>summary>span[aria-hidden] { transform:rotate(180deg); }
 .nav-item svg { width:22px; height:22px; }
 .data-btn { color:var(--text-dark); font-size:12px; min-height:44px; margin:8px 0; box-shadow:none; overflow-wrap:anywhere; }
 .modal { padding:16px; box-sizing:border-box; background:#050b14b3; backdrop-filter:none; }
+#customConfirmModal { z-index:9500; }
 .modal-content { padding:22px 18px; width:100%; max-width:520px; box-sizing:border-box; border-radius:22px; max-height:88vh; max-height:88dvh; text-align:left; animation:none; }
 .modal-content>h3 { margin:4px 0 20px; font-size:18px; }
 .modal-content label { font-size:12px; line-height:1.7; }
